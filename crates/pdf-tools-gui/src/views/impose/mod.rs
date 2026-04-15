@@ -105,7 +105,7 @@ fn show_preview_area(
             ui.centered_and_justified(|ui| {
                 ui.vertical_centered(|ui| {
                     ui.heading("Ready to Generate");
-                    ui.label("Click 'Generate Preview' to see the imposed layout");
+                    ui.label("Preview generates automatically when your settings change");
                 });
             });
         }

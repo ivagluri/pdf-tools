@@ -1,6 +1,6 @@
 use lopdf::Document;
 use pdf_async_runtime::{ImpositionOptions, PdfUpdate};
-use pdf_impose::{calculate_statistics, generate_preview, impose, load_multiple_pdfs, save_pdf};
+use pdf_impose::{calculate_statistics, generate_preview, impose_and_save, load_multiple_pdfs};
 use std::path::PathBuf;
 use tokio::sync::mpsc;
 
@@ -163,37 +163,50 @@ pub async fn handle_generate(
     };
 
     let _ = update_tx.send(PdfUpdate::Progress {
-        operation: "Imposing pages".to_string(),
+        operation: "Generating output".to_string(),
         current: 1,
         total: 3,
     });
 
-    // Impose
-    let imposed = match impose(documents, &options).await {
-        Ok(doc) => doc,
+    // Impose and save, honoring supported split modes.
+    let saved_paths = match impose_and_save(documents, &options, &output_path).await {
+        Ok(paths) => paths,
         Err(e) => {
             let _ = update_tx.send(PdfUpdate::Error {
-                message: format!("Failed to impose PDF: {e}"),
+                message: format!("Failed to generate output PDF: {e}"),
             });
             return;
         }
     };
 
+    let completed_path = saved_paths
+        .first()
+        .cloned()
+        .unwrap_or_else(|| output_path.clone());
+    if saved_paths.len() > 1 {
+        log::info!(
+            "Saved {} split imposed PDFs starting at {}",
+            saved_paths.len(),
+            completed_path.display()
+        );
+    }
+
     let _ = update_tx.send(PdfUpdate::Progress {
-        operation: "Saving PDF".to_string(),
+        operation: "Finalizing".to_string(),
         current: 2,
         total: 3,
     });
 
-    // Save
-    if let Err(e) = save_pdf(imposed, &output_path).await {
+    if saved_paths.is_empty() {
         let _ = update_tx.send(PdfUpdate::Error {
-            message: format!("Failed to save PDF: {e}"),
+            message: "No output PDFs were saved".to_string(),
         });
         return;
     }
 
-    let _ = update_tx.send(PdfUpdate::ImposeComplete { path: output_path });
+    let _ = update_tx.send(PdfUpdate::ImposeComplete {
+        path: completed_path,
+    });
 }
 
 pub async fn handle_load_config(path: PathBuf, update_tx: &mpsc::UnboundedSender<PdfUpdate>) {
